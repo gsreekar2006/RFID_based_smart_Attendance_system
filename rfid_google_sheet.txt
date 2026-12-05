@@ -1,0 +1,194 @@
+//------------------------------------------------------------------------
+// SMART ATTENDANCE SYSTEM
+// MAIN + SUBJECT-WISE ATTENDANCE
+// BREAK / NO CLASS / FREE INCLUDED
+// DAY + DATE + TIME FIXED (12-HOUR)
+//------------------------------------------------------------------------
+
+
+var SS = SpreadsheetApp.openById('1_iXSxtNSuI_cbR48TsEEhW-Gxa7RosuuCv_tX1uI4mo');
+var timezone = "GMT+5:30";
+
+
+// ------------------ GET BATCH FROM REG NO ------------------
+function getBatchFromRegNo(studentId) {
+  if (!studentId) return "Unknown";
+
+  studentId = studentId.toString().trim();
+
+  var match = studentId.match(/DCET(\d+)/i);
+  if (!match) return "Unknown";
+
+  var regNum = parseInt(match[1], 10);
+
+  if (regNum >= 1 && regNum <= 30) return "B1";
+  if (regNum >= 31 && regNum <= 1304) return "B2";
+
+  return "Unknown";
+}
+
+
+// ------------------ MAIN FUNCTION ------------------
+function doPost(e) {
+
+
+  if (!e || !e.postData || !e.postData.contents) {
+    return ContentService.createTextOutput("Invalid POST request");
+  }
+
+
+  var parsedData;
+  try {
+    parsedData = JSON.parse(e.postData.contents);
+  } catch (err) {
+    return ContentService.createTextOutput("JSON Error");
+  }
+
+
+  if (!parsedData.values) {
+    return ContentService.createTextOutput("Missing data");
+  }
+
+
+  // ------------------ SPLIT DATA ------------------
+  var dataArr = parsedData.values.split(",").map(v => v.trim());
+
+
+  var regNo        = dataArr[0] || "";
+  var firstName    = dataArr[1] || "";
+  var lastName     = dataArr[2] || "";
+  var phone        = dataArr[3] || "";
+  var studentClass = dataArr[4] || "";
+
+
+  // ------------------ DATE & TIME ------------------
+  var now = new Date();
+  var Curr_Date = Utilities.formatDate(now, timezone, "dd/MM/yyyy");
+  var Curr_Time = Utilities.formatDate(now, timezone, "hh:mm:ss a");
+  var day       = Utilities.formatDate(now, timezone, "EEEE");
+  var hour12    = parseInt(Utilities.formatDate(now, timezone, "hh"), 10);
+
+
+  // ------------------ BATCH ------------------
+  var batch = getBatchFromRegNo(regNo);
+
+
+  // ------------------ TIMETABLE ------------------
+  var timetable = {
+    "Monday": {
+      "9":  {"B1":"PCB_L","B2":"PCB_L"},
+      "10": {"B1":"WC_L","B2":"WC_L"},
+      "11": {"B1":"EMB-C_L","B2":"EMB-C_L"},
+      "12": {"B1":"IA_L","B2":"IA_L"},
+      "1":  {"B1":"BREAK","B2":"BREAK"},
+      "2":  {"B1":"EMB-C LAB","B2":"IA LAB"},
+      "3":  {"B1":"EMB-C LAB","B2":"IA LAB"},
+      "4":  {"B1":"IC","B2":"IC"}
+    },
+    "Tuesday": {
+      "9":  {"B1":"PCB_L","B2":"PCB_L"},
+      "10": {"B1":"EMB-C_L","B2":"EMB-C_L"},
+      "11": {"B1":"IA_L","B2":"IA_L"},
+      "12": {"B1":"WC_L","B2":"WC_L"},
+      "1":  {"B1":"BREAK","B2":"BREAK"},
+      "2":  {"B1":"PCB LAB","B2":"NO CLASS"},
+      "3":  {"B1":"PCB LAB","B2":"NO CLASS"},
+      "4":  {"B1":"NSS ACTIVITY","B2":"NSS ACTIVITY"}
+    },
+    "Wednesday": {
+      "9":  {"B1":"PCB_L","B2":"PCB_L"},
+      "10": {"B1":"IA_L","B2":"IA_L"},
+      "11": {"B1":"WC_L","B2":"WC_L"},
+      "12": {"B1":"EMB-C_L","B2":"EMB-C_L"},
+      "1":  {"B1":"BREAK","B2":"BREAK"},
+      "2":  {"B1":"WC LAB","B2":"PCB LAB"},
+      "8":  {"B1":"WC LAB","B2":"PCB LAB"},
+      "9":  {"B1":"NSS ACTIVITY","B2":"NSS ACTIVITY"}
+    },
+    "Thursday": {
+      "9":  {"B1":"PCB_L","B2":"PCB_L"},
+      "10": {"B1":"WC_L","B2":"WC_L"},
+      "11": {"B1":"EMB-C_L","B2":"EMB-C_L"},
+      "12": {"B1":"IA_T","B2":"IA_T"},
+      "1":  {"B1":"BREAK","B2":"BREAK"},
+      "2":  {"B1":"IA LAB","B2":"EMB-C LAB"},
+      "3":  {"B1":"IA LAB","B2":"EMB-C LAB"},
+      "4":  {"B1":"NSS ACTIVITY","B2":"NSS ACTIVITY"}
+    },
+    "Friday": {
+      "9":  {"B1":"PCB LAB","B2":"WC LAB"},
+      "10": {"B1":"PCB LAB","B2":"WC LAB"},
+      "11": {"B1":"EMB-C LAB","B2":"IA LAB"},
+      "12": {"B1":"EMB-C LAB","B2":"IA LAB"},
+      "1":  {"B1":"BREAK","B2":"BREAK"},
+      "2":  {"B1":"IC","B2":"IC"},
+      "3":  {"B1":"NO CLASS","B2":"WC LAB"},
+      "4":  {"B1":"NO CLASS","B2":"WC LAB"}
+    },
+    "Saturday": {
+      "9":  {"B1":"WC LAB","B2":"EMB-C LAB"},
+      "10": {"B1":"WC LAB","B2":"EMB-C LAB"},
+      "11": {"B1":"IA LAB","B2":"PCB LAB"},
+      "12": {"B1":"IA LAB","B2":"PCB LAB"},
+      "1":  {"B1":"NO CLASS","B2":"NO CLASS"}
+    }
+  };
+
+
+  // ------------------ SUBJECT ------------------
+  var subject = "Free";
+  if (timetable[day] && timetable[day][hour12] && timetable[day][hour12][batch]) {
+    subject = timetable[day][hour12][batch];
+  }
+
+
+  // ------------------ MAIN ATTENDANCE SHEET ------------------
+  var mainSheetName = "ALL_ATTENDANCE";
+  var mainSheet = SS.getSheetByName(mainSheetName);
+
+
+  if (!mainSheet) {
+    mainSheet = SS.insertSheet(mainSheetName);
+    mainSheet.appendRow([
+      "DATE","DAY","TIME","SUBJECT",
+      "REG NO","STUDENT NAME","FATHER NAME","PHONE","CLASS","BATCH"
+    ]);
+  }
+
+
+  // ------------------ SUBJECT-WISE SHEET ------------------
+  var subjectSheetName = subject.replace(/[\/\\\?\*\[\]:]/g, "_");
+  var sheet = SS.getSheetByName(subjectSheetName);
+
+
+  if (!sheet) {
+    sheet = SS.insertSheet(subjectSheetName);
+    sheet.appendRow([
+      "DATE","DAY","TIME","SUBJECT",
+      "REG NO","STUDENT NAME","FATHER NAME","PHONE","CLASS","BATCH"
+    ]);
+  }
+
+
+  // ------------------ APPEND DATA ------------------
+  var rowData = [
+    Curr_Date,
+    day,
+    Curr_Time,
+    subject,
+    regNo,
+    firstName,
+    lastName,
+    phone,
+    studentClass,
+    batch
+  ];
+
+
+  mainSheet.appendRow(rowData);
+  sheet.appendRow(rowData);
+
+
+  SpreadsheetApp.flush();
+  return ContentService.createTextOutput("Attendance Marked Successfully");
+}
